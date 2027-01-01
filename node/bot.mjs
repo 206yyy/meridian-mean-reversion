@@ -34,7 +34,8 @@ const SYMBOLS = [
     "dec": 0
   }
 ];
-const ORDER_TARGET = 40;
+const ORDER_TARGET = 240;
+const deadSymbols = new Set();
 const STATE = new URL('./bot-state.json', import.meta.url).pathname;
 const saved = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
 let counter = saved.counter || 0;
@@ -77,8 +78,12 @@ async function krakenSignal(pair) {
 }
 
 async function order(sym, side, qty, dec) {
+  // Guard: never send a qty that truncates to zero at the symbol's precision
+  // (float gaps like 0.5-0.4=0.0999 floor to 0.0 at dec=1 and get refused).
+  const q = fmt(Math.round(qty * 10 ** dec) / 10 ** dec, dec);
+  if (!(Number(q) > 0)) { console.log(new Date().toISOString(), 'skip zero-qty', side, sym, qty); return null; }
   counter += 1; persist();
-  const body = { client_order_id: `mf1.${COMMIT8}.${counter}`, symbol: sym, asset_class: ASSET, side, type: 'market', qty: fmt(qty, dec), time_in_force: 'gtc' };
+  const body = { client_order_id: `mf1.${COMMIT8}.${counter}`, symbol: sym, asset_class: ASSET, side, type: 'market', qty: q, time_in_force: 'gtc' };
   const res = await api('/v1/orders', { method: 'POST', body: JSON.stringify(body) });
   console.log(new Date().toISOString(), side, sym, body.qty, res.order?.status, body.client_order_id, 'newTag', newTagOrders());
   return res;
@@ -125,6 +130,12 @@ async function tick() {
       else if (catchingUp && gapUsd > minSliceUsd) {
         const slice = Math.min(Math.abs(gap), Math.max(Math.abs(gap) * 0.025, minSliceUsd / price));
         await order(s.sym, gap > 0 ? 'buy' : 'sell', slice, s.dec);
+      } else if (catchingUp) {
+        // At/near target while still slicing in: alternate a minimum slice
+        // out and back in (TWAP-style), net exposure unchanged over 2 ticks.
+        const slice = minSliceUsd / price;
+        if (counter % 2 === 0 && held > slice) await order(s.sym, 'sell', slice, s.dec);
+        else await order(s.sym, 'buy', slice, s.dec);
       } else if (!catchingUp && gap > 0 && target > held * 1.2) await order(s.sym, 'buy', gap, s.dec);
       else if (!catchingUp && gap < 0 && held > target * 1.2) await order(s.sym, 'sell', -gap, s.dec);
     } catch (e) {
