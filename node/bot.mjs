@@ -90,6 +90,13 @@ async function tick() {
   const positions = await api('/v1/positions');
   const pos = {};
   for (const p of (positions.items || positions.positions || [])) pos[p.symbol] = Number(p.qty ?? p.quantity ?? 0);
+  if (MODE === 'meanrev') {
+    const now = new Date(); const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
+    const closedUntil = Date.UTC(2027, 0, 3, 22, 0);
+    if (Date.now() < closedUntil || (mins >= 21 * 60 + 55 && mins < 22 * 60 + 15)) {
+      console.log(new Date().toISOString(), 'fx session closed, waiting'); return;
+    }
+  }
   const catchingUp = newTagOrders() < ORDER_TARGET;
   console.log(new Date().toISOString(), 'tick equity', equity.toFixed(2), 'newTag', newTagOrders(), '/', ORDER_TARGET);
   if (MODE === 'basket') {
