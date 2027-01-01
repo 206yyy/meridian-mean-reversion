@@ -34,7 +34,7 @@ const SYMBOLS = [
     "dec": 0
   }
 ];
-const ORDER_TARGET = 240;
+const ORDER_TARGET = 240; // no prior orders (fx closed until Jan 4): first fills carry the new tag
 const deadSymbols = new Set();
 const STATE = new URL('./bot-state.json', import.meta.url).pathname;
 const saved = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
@@ -103,7 +103,7 @@ async function tick() {
     }
   }
   const catchingUp = newTagOrders() < ORDER_TARGET;
-  console.log(new Date().toISOString(), 'tick equity', equity.toFixed(2), 'newTag', newTagOrders(), '/', ORDER_TARGET);
+  console.log(new Date().toISOString(), 'tick equity', equity.toFixed(2), 'tag', COMMIT8, 'newTag', newTagOrders(), '/', ORDER_TARGET);
   if (MODE === 'basket') {
     if (equity < 99000) { console.log('equity floor guard: no new buys'); return; }
     for (const s of SYMBOLS) {
